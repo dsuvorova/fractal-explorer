@@ -290,6 +290,31 @@ window.addEventListener('mousemove', e => {
 });
 
 window.addEventListener('mouseup', () => { dragging = false; });
+
+// --- JULIA SET TOGGLE ---
+// Track cursor position for Julia c parameter
+let cursorCx = 0, cursorCy = 0;
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const px   =  (e.clientX - rect.left)  * devicePixelRatio - canvas.width  * 0.5;
+  const py   = -(e.clientY - rect.top)   * devicePixelRatio - canvas.height * 0.5;
+  cursorCx = state.cx + px * state.scale;
+  cursorCy = state.cy + py * state.scale;
+});
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'j' || e.key === 'J') {
+    if (state.mode === 0) {
+      // Switch to Julia: freeze c at current cursor position
+      state.juliaCx = cursorCx;
+      state.juliaCy = cursorCy;
+      state.mode = 1;
+    } else {
+      state.mode = 0;
+    }
+  }
+});
 </script>
 </body>
 </html>
