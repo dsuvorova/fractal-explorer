@@ -402,6 +402,20 @@ window.addEventListener('keydown', e => {
       state.mode = 0;
     }
   }
+
+  if (e.key === 'r' || e.key === 'R') {
+    state.cx = -0.5;
+    state.cy = 0.0;
+    state.scale = 3.0 / canvas.height;
+    state.mode = 0;
+    slIter.value = 500;  valIter.textContent = '500';  state.maxIter = 500;
+    slSpeed.value = 5;   valSpeed.textContent = '0.05'; state.colorSpeed = 0.05;
+    state.colorOffset = 0.0;
+  }
+
+  if (e.key === 's' || e.key === 'S') {
+    takeScreenshot();
+  }
 });
 </script>
 </body>
