@@ -120,18 +120,52 @@ const shaderModule = device.createShaderModule({ code: `
     return vec4f(pos[vi], 0.0, 1.0);
   }
 
-  fn iterate(zr0: f32, zi0: f32, cr: f32, ci: f32, max: f32) -> f32 {
+  // Double-double: each value is (hi, lo) where hi + lo = true value
+  fn two_sum(a: f32, b: f32) -> vec2f {
+    let s = a + b;
+    let v = s - a;
+    return vec2f(s, (a - (s - v)) + (b - v));
+  }
+
+  fn two_product(a: f32, b: f32) -> vec2f {
+    let p = a * b;
+    return vec2f(p, fma(a, b, -p));   // fma gives exact error term
+  }
+
+  fn dd_add(a: vec2f, b: vec2f) -> vec2f {
+    let s = two_sum(a.x, b.x);
+    return two_sum(s.x, s.y + a.y + b.y);
+  }
+
+  fn dd_sub(a: vec2f, b: vec2f) -> vec2f {
+    return dd_add(a, vec2f(-b.x, -b.y));
+  }
+
+  fn dd_mul(a: vec2f, b: vec2f) -> vec2f {
+    let p = two_product(a.x, b.x);
+    return two_sum(p.x, p.y + a.x * b.y + a.y * b.x);
+  }
+
+  // Multiply dd value by a plain f32
+  fn dd_scale(a: vec2f, b: f32) -> vec2f {
+    let p = two_product(a.x, b);
+    return two_sum(p.x, p.y + a.y * b);
+  }
+
+  fn iterate(zr0: vec2f, zi0: vec2f, cr: vec2f, ci: vec2f, max: f32) -> f32 {
     var zr = zr0; var zi = zi0;
     for (var i = 0u; i < u32(max); i++) {
-      let zr2 = zr * zr; let zi2 = zi * zi;
-      if (zr2 + zi2 > 4.0) {
-        // Smooth iteration count: removes banding
-        let log_zn = log(zr2 + zi2) * 0.5;
+      let zr2  = dd_mul(zr, zr);
+      let zi2  = dd_mul(zi, zi);
+      let mag2 = dd_add(zr2, zi2);
+      if (mag2.x > 4.0) {
+        let log_zn = log(mag2.x) * 0.5;
         let nu = log(log_zn / log(2.0)) / log(2.0);
         return f32(i) + 1.0 - nu;
       }
-      let new_zi = 2.0 * zr * zi + ci;
-      zr = zr2 - zi2 + cr;
+      let new_zi = dd_add(dd_scale(dd_mul(zr, zi), 2.0), ci);
+      let new_zr = dd_add(dd_sub(zr2, zi2), cr);
+      zr = new_zr;
       zi = new_zi;
     }
     return max;
@@ -157,17 +191,18 @@ const shaderModule = device.createShaderModule({ code: `
   fn fs(@builtin(position) fpos: vec4f) -> @location(0) vec4f {
     let px = fpos.x - u.dims.x * 0.5;
     let py = -(fpos.y - u.dims.y * 0.5);
-    let sc = u.scale.x;
 
-    let pixel_x = u.cx.x + px * sc;
-    let pixel_y = u.cy.x + py * sc;
+    // Compute pixel coordinate using dd: center + pixel_offset * scale
+    let coord_x = dd_add(u.cx, dd_scale(u.scale, px));
+    let coord_y = dd_add(u.cy, dd_scale(u.scale, py));
 
-    var zr: f32; var zi: f32; var cr: f32; var ci: f32;
+    var zr: vec2f; var zi: vec2f; var cr: vec2f; var ci: vec2f;
     if (u.mode < 0.5) {
-      zr = 0.0; zi = 0.0; cr = pixel_x; ci = pixel_y;
+      zr = vec2f(0.0, 0.0); zi = vec2f(0.0, 0.0);
+      cr = coord_x; ci = coord_y;
     } else {
-      zr = pixel_x; zi = pixel_y;
-      cr = u.julia_cx.x; ci = u.julia_cy.x;
+      zr = coord_x; zi = coord_y;
+      cr = u.julia_cx; ci = u.julia_cy;
     }
 
     let raw = iterate(zr, zi, cr, ci, u.max_iter);
