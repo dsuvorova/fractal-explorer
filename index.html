@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Fractal Explorer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #error {
+    display: none; position: fixed; inset: 0; background: #111;
+    color: #f55; font-family: monospace; font-size: 18px;
+    align-items: center; justify-content: center;
+    flex-direction: column; gap: 12px; text-align: center; padding: 40px;
+  }
+  #error.show { display: flex; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="error">
+  <strong>WebGPU is required.</strong>
+  <span>Use Chrome 113+ or Edge 113+.</span>
+</div>
+<script type="module">
+const canvas = document.getElementById('c');
+const errorDiv = document.getElementById('error');
+
+function showError(msg) {
+  if (msg) errorDiv.querySelector('span').textContent = msg;
+  errorDiv.classList.add('show');
+  canvas.style.display = 'none';
+}
+
+if (!navigator.gpu) { showError(); throw new Error('no WebGPU'); }
+
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+if (!adapter) { showError('No WebGPU adapter found.'); throw new Error(); }
+
+const device = await adapter.requestDevice();
+device.lost.then(info => showError(`GPU device lost: ${info.message}`));
+
+const context = canvas.getContext('webgpu');
+const format = navigator.gpu.getPreferredCanvasFormat();
+
+function resize() {
+  canvas.width  = Math.floor(window.innerWidth  * devicePixelRatio);
+  canvas.height = Math.floor(window.innerHeight * devicePixelRatio);
+  canvas.style.width  = window.innerWidth  + 'px';
+  canvas.style.height = window.innerHeight + 'px';
+}
+resize();
+window.addEventListener('resize', resize);
+
+context.configure({ device, format, alphaMode: 'opaque' });
+
+console.log('WebGPU ready');
+</script>
+</body>
+</html>
