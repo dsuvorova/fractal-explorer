@@ -23,7 +23,7 @@
     transition: opacity 0.4s;
     user-select: none;
   }
-  #hud.fade { opacity: 0.12; }
+  #hud.fade { opacity: 0.12; pointer-events: none; }
   #hud-left { display: flex; flex-direction: column; gap: 8px; }
   #hud-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
   label { display: flex; align-items: center; gap: 8px; }
@@ -103,6 +103,8 @@ const state = {
   mode: 0,                       // 0=Mandelbrot, 1=Julia
   juliaCx: -0.7, juliaCy: 0.27, // default Julia parameter
 };
+
+const INITIAL_SCALE = state.scale;
 
 function splitF64(x) {
   const hi = Math.fround(x);
@@ -265,12 +267,22 @@ const bindGroup = device.createBindGroup({
   entries: [{ binding: 0, resource: { buffer: uniformBuf } }],
 });
 
+// --- HUD ---
+const hud        = document.getElementById('hud');
+const slIter     = document.getElementById('sl-iter');
+const valIter    = document.getElementById('val-iter');
+const slSpeed    = document.getElementById('sl-speed');
+const valSpeed   = document.getElementById('val-speed');
+const modeEl     = document.getElementById('mode-indicator');
+const zoomEl     = document.getElementById('zoom-indicator');
+const btnShot    = document.getElementById('btn-screenshot');
+
 function frame() {
   // Update HUD mode and zoom display
   modeEl.textContent = state.mode === 0
     ? 'Mandelbrot'
     : `Julia | c = (${state.juliaCx.toFixed(4)}, ${state.juliaCy.toFixed(4)}i)`;
-  const zoomFactor = (3.0 / canvas.height) / state.scale;
+  const zoomFactor = INITIAL_SCALE / state.scale;
   zoomEl.textContent = zoomFactor >= 1000
     ? `${zoomFactor.toExponential(1)}×`
     : `${zoomFactor.toFixed(0)}×`;
@@ -293,16 +305,6 @@ function frame() {
 }
 requestAnimationFrame(frame);
 
-// --- HUD ---
-const hud        = document.getElementById('hud');
-const slIter     = document.getElementById('sl-iter');
-const valIter    = document.getElementById('val-iter');
-const slSpeed    = document.getElementById('sl-speed');
-const valSpeed   = document.getElementById('val-speed');
-const modeEl     = document.getElementById('mode-indicator');
-const zoomEl     = document.getElementById('zoom-indicator');
-const btnShot    = document.getElementById('btn-screenshot');
-
 slIter.addEventListener('input', () => {
   state.maxIter = +slIter.value;
   valIter.textContent = slIter.value;
@@ -316,6 +318,7 @@ slSpeed.addEventListener('input', () => {
 function takeScreenshot() {
   const a = document.createElement('a');
   a.download = `fractal-${new Date().toISOString().replace(/[:.]/g,'-').slice(0,19)}.png`;
+  // NOTE: toDataURL on WebGPU canvas is not spec-guaranteed; works on Chrome ≤124 due to swap-chain retention.
   a.href = canvas.toDataURL('image/png');
   a.click();
 }
