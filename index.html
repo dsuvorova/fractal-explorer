@@ -14,6 +14,28 @@
     flex-direction: column; gap: 12px; text-align: center; padding: 40px;
   }
   #error.show { display: flex; }
+  #hud {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 12px 20px; gap: 20px;
+    background: linear-gradient(transparent, rgba(0,0,0,0.7));
+    color: #ddd; font-family: monospace; font-size: 13px;
+    transition: opacity 0.4s;
+    user-select: none;
+  }
+  #hud.fade { opacity: 0.12; }
+  #hud-left { display: flex; flex-direction: column; gap: 8px; }
+  #hud-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  label { display: flex; align-items: center; gap: 8px; }
+  input[type=range] { width: 140px; accent-color: #8af; }
+  span { min-width: 40px; }
+  #mode-indicator { color: #8af; font-weight: bold; }
+  #zoom-indicator { color: #aaa; font-size: 11px; }
+  #btn-screenshot {
+    background: #333; color: #ddd; border: 1px solid #555;
+    padding: 5px 12px; border-radius: 4px; cursor: pointer; font-family: monospace;
+  }
+  #btn-screenshot:hover { background: #444; }
 </style>
 </head>
 <body>
@@ -21,6 +43,23 @@
 <div id="error">
   <strong>WebGPU is required.</strong>
   <span>Use Chrome 113+ or Edge 113+.</span>
+</div>
+<div id="hud">
+  <div id="hud-left">
+    <label>Iterations
+      <input type="range" id="sl-iter" min="100" max="5000" step="50" value="500">
+      <span id="val-iter">500</span>
+    </label>
+    <label>Color speed
+      <input type="range" id="sl-speed" min="1" max="200" step="1" value="5">
+      <span id="val-speed">0.05</span>
+    </label>
+  </div>
+  <div id="hud-right">
+    <div id="mode-indicator">Mandelbrot</div>
+    <div id="zoom-indicator">1×</div>
+    <button id="btn-screenshot">Screenshot</button>
+  </div>
 </div>
 <script type="module">
 const canvas = document.getElementById('c');
@@ -227,6 +266,14 @@ const bindGroup = device.createBindGroup({
 });
 
 function frame() {
+  // Update HUD mode and zoom display
+  modeEl.textContent = state.mode === 0
+    ? 'Mandelbrot'
+    : `Julia | c = (${state.juliaCx.toFixed(4)}, ${state.juliaCy.toFixed(4)}i)`;
+  const zoomFactor = (3.0 / canvas.height) / state.scale;
+  zoomEl.textContent = zoomFactor >= 1000
+    ? `${zoomFactor.toExponential(1)}×`
+    : `${zoomFactor.toFixed(0)}×`;
   writeUniforms();
   const enc  = device.createCommandEncoder();
   const pass = enc.beginRenderPass({
@@ -245,6 +292,44 @@ function frame() {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// --- HUD ---
+const hud        = document.getElementById('hud');
+const slIter     = document.getElementById('sl-iter');
+const valIter    = document.getElementById('val-iter');
+const slSpeed    = document.getElementById('sl-speed');
+const valSpeed   = document.getElementById('val-speed');
+const modeEl     = document.getElementById('mode-indicator');
+const zoomEl     = document.getElementById('zoom-indicator');
+const btnShot    = document.getElementById('btn-screenshot');
+
+slIter.addEventListener('input', () => {
+  state.maxIter = +slIter.value;
+  valIter.textContent = slIter.value;
+});
+
+slSpeed.addEventListener('input', () => {
+  state.colorSpeed = +slSpeed.value / 100;
+  valSpeed.textContent = state.colorSpeed.toFixed(2);
+});
+
+function takeScreenshot() {
+  const a = document.createElement('a');
+  a.download = `fractal-${new Date().toISOString().replace(/[:.]/g,'-').slice(0,19)}.png`;
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+btnShot.addEventListener('click', takeScreenshot);
+
+// Auto-fade HUD
+let fadeTimer = null;
+function showHud() {
+  hud.classList.remove('fade');
+  clearTimeout(fadeTimer);
+  fadeTimer = setTimeout(() => hud.classList.add('fade'), 3000);
+}
+window.addEventListener('mousemove', showHud);
+showHud();
 
 // --- ZOOM (scroll wheel) ---
 canvas.addEventListener('wheel', e => {
