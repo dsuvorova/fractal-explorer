@@ -50,11 +50,66 @@ function resize() {
   canvas.style.height = window.innerHeight + 'px';
 }
 resize();
-window.addEventListener('resize', resize);
+window.addEventListener('resize', () => { resize(); writeUniforms(); });
 
 context.configure({ device, format, alphaMode: 'opaque' });
 
+// --- VIEWPORT STATE ---
+const state = {
+  cx: -0.5, cy: 0.0,
+  scale: 3.0 / canvas.height,   // complex units per pixel
+  maxIter: 500,
+  colorSpeed: 0.05,
+  colorOffset: 0.0,
+  mode: 0,                       // 0=Mandelbrot, 1=Julia
+  juliaCx: -0.7, juliaCy: 0.27, // default Julia parameter
+};
+
+function splitF64(x) {
+  const hi = Math.fround(x);
+  const lo = Math.fround(x - hi);
+  return [hi, lo];
+}
+
+const uniformBuf = device.createBuffer({
+  size: 80,
+  usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+});
+const uData = new Float32Array(20);
+
+function writeUniforms() {
+  const [cxHi, cxLo] = splitF64(state.cx);
+  const [cyHi, cyLo] = splitF64(state.cy);
+  const [scHi, scLo] = splitF64(state.scale);
+  const [jxHi, jxLo] = splitF64(state.juliaCx);
+  const [jyHi, jyLo] = splitF64(state.juliaCy);
+  uData.set([
+    cxHi, cxLo, cyHi, cyLo,
+    scHi, scLo,
+    state.maxIter, state.colorSpeed, state.colorOffset, state.mode,
+    jxHi, jxLo, jyHi, jyLo,
+    canvas.width, canvas.height,
+    0, 0, 0, 0,
+  ]);
+  device.queue.writeBuffer(uniformBuf, 0, uData);
+}
+
 const shaderModule = device.createShaderModule({ code: `
+  struct U {
+    cx:        vec2f,   // center x (hi, lo)
+    cy:        vec2f,   // center y (hi, lo)
+    scale:     vec2f,   // units/pixel (hi, lo)
+    max_iter:  f32,
+    color_spd: f32,
+    color_off: f32,
+    mode:      f32,
+    julia_cx:  vec2f,
+    julia_cy:  vec2f,
+    dims:      vec2f,   // canvas width, height in pixels
+    _pad:      vec2f,
+  };
+  @group(0) @binding(0) var<uniform> u: U;
+
   @vertex
   fn vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4f {
     var pos = array<vec2f, 3>(
@@ -65,9 +120,38 @@ const shaderModule = device.createShaderModule({ code: `
     return vec4f(pos[vi], 0.0, 1.0);
   }
 
+  fn iterate(zr0: f32, zi0: f32, cr: f32, ci: f32, max: f32) -> f32 {
+    var zr = zr0; var zi = zi0;
+    for (var i = 0u; i < u32(max); i++) {
+      let zr2 = zr * zr; let zi2 = zi * zi;
+      if (zr2 + zi2 > 4.0) { return f32(i); }
+      let new_zi = 2.0 * zr * zi + ci;
+      zr = zr2 - zi2 + cr;
+      zi = new_zi;
+    }
+    return max;
+  }
+
   @fragment
-  fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
-    return vec4f(1.0, 0.0, 0.0, 1.0);
+  fn fs(@builtin(position) fpos: vec4f) -> @location(0) vec4f {
+    let px = fpos.x - u.dims.x * 0.5;
+    let py = -(fpos.y - u.dims.y * 0.5);   // flip y: screen-down = math-up
+    let sc = u.scale.x;                     // f32 precision only for now
+
+    let pixel_x = u.cx.x + px * sc;
+    let pixel_y = u.cy.x + py * sc;
+
+    var zr: f32; var zi: f32; var cr: f32; var ci: f32;
+    if (u.mode < 0.5) {
+      zr = 0.0; zi = 0.0; cr = pixel_x; ci = pixel_y;
+    } else {
+      zr = pixel_x; zi = pixel_y;
+      cr = u.julia_cx.x; ci = u.julia_cy.x;
+    }
+
+    let raw = iterate(zr, zi, cr, ci, u.max_iter);
+    let t = raw / u.max_iter;
+    return vec4f(t, t, t, 1.0);
   }
 ` });
 
@@ -78,7 +162,13 @@ const pipeline = device.createRenderPipeline({
   primitive: { topology: 'triangle-list' },
 });
 
+const bindGroup = device.createBindGroup({
+  layout: pipeline.getBindGroupLayout(0),
+  entries: [{ binding: 0, resource: { buffer: uniformBuf } }],
+});
+
 function frame() {
+  writeUniforms();
   const enc  = device.createCommandEncoder();
   const pass = enc.beginRenderPass({
     colorAttachments: [{
@@ -89,6 +179,7 @@ function frame() {
     }],
   });
   pass.setPipeline(pipeline);
+  pass.setBindGroup(0, bindGroup);
   pass.draw(3);
   pass.end();
   device.queue.submit([enc.finish()]);
