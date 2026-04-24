@@ -124,7 +124,12 @@ const shaderModule = device.createShaderModule({ code: `
     var zr = zr0; var zi = zi0;
     for (var i = 0u; i < u32(max); i++) {
       let zr2 = zr * zr; let zi2 = zi * zi;
-      if (zr2 + zi2 > 4.0) { return f32(i); }
+      if (zr2 + zi2 > 4.0) {
+        // Smooth iteration count: removes banding
+        let log_zn = log(zr2 + zi2) * 0.5;
+        let nu = log(log_zn / log(2.0)) / log(2.0);
+        return f32(i) + 1.0 - nu;
+      }
       let new_zi = 2.0 * zr * zi + ci;
       zr = zr2 - zi2 + cr;
       zi = new_zi;
@@ -132,11 +137,27 @@ const shaderModule = device.createShaderModule({ code: `
     return max;
   }
 
+  fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3f {
+    let h6 = h * 6.0;
+    let i = floor(h6);
+    let f = h6 - i;
+    let p = v * (1.0 - s);
+    let q = v * (1.0 - s * f);
+    let t = v * (1.0 - s * (1.0 - f));
+    let idx = u32(i) % 6u;
+    if (idx == 0u) { return vec3f(v, t, p); }
+    if (idx == 1u) { return vec3f(q, v, p); }
+    if (idx == 2u) { return vec3f(p, v, t); }
+    if (idx == 3u) { return vec3f(p, q, v); }
+    if (idx == 4u) { return vec3f(t, p, v); }
+    return vec3f(v, p, q);
+  }
+
   @fragment
   fn fs(@builtin(position) fpos: vec4f) -> @location(0) vec4f {
     let px = fpos.x - u.dims.x * 0.5;
-    let py = -(fpos.y - u.dims.y * 0.5);   // flip y: screen-down = math-up
-    let sc = u.scale.x;                     // f32 precision only for now
+    let py = -(fpos.y - u.dims.y * 0.5);
+    let sc = u.scale.x;
 
     let pixel_x = u.cx.x + px * sc;
     let pixel_y = u.cy.x + py * sc;
@@ -150,8 +171,11 @@ const shaderModule = device.createShaderModule({ code: `
     }
 
     let raw = iterate(zr, zi, cr, ci, u.max_iter);
-    let t = raw / u.max_iter;
-    return vec4f(t, t, t, 1.0);
+    if (raw >= u.max_iter) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+
+    let hue = fract(raw * u.color_spd + u.color_off);
+    let rgb = hsv2rgb(hue, 1.0, 1.0);
+    return vec4f(rgb, 1.0);
   }
 ` });
 
